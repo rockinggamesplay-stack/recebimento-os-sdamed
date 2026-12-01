@@ -776,7 +776,7 @@ body {
 
 <script>
 // ── Versão do app: se o celular abrir uma versão antiga do cache, recarrega sozinho ──
-var APP_VERSION = '4.11';
+var APP_VERSION = '4.12';
 (function checkAppVersion() {
   var ve = document.getElementById('app-ver');
   if (ve) ve.textContent = 'versão ' + APP_VERSION;
@@ -2133,6 +2133,10 @@ function baixarVideosPendentes() {
 async function doSaveToDrive(btnId, noteId) {
   btnId = btnId || 'btn-save-drive'; noteId = noteId || 'drive-note';
   var btn=document.getElementById(btnId), note=document.getElementById(noteId);
+  if (btn.dataset.novo === '1') { // v4.12: depois de salvo, o botão verde só recomeça quando o usuário tocar
+    btn.dataset.novo = ''; btn.textContent = '☁️ Salvar no Drive'; btn.style.background = '';
+    resetForm(); return;
+  }
   var osNum=document.getElementById('f-os').value.trim();
   btn.textContent='⏳ Salvando...'; btn.disabled=true;
   manterTelaAcesa();
@@ -2264,9 +2268,10 @@ async function doSaveToDrive(btnId, noteId) {
         '<a href="#" onclick="baixarVideosPendentes();return false;" style="color:#c00;font-weight:700;">salve o vídeo no celular</a>.';
       return;
     }
-    btn.textContent='✅ Salvo!'; btn.style.background='#2e7d32';
-    note.textContent='✓ '+state.fotos.length+' foto(s) + '+state.videos.length+' vídeo(s) + etiqueta PNG → '+monthName+'/'+osFolderName;
-    setTimeout(function(){btn.textContent='☁️ Salvar no Drive';btn.style.background='';btn.disabled=false;resetForm();},4000);
+    btn.textContent='✅ Salvo! Tocar aqui para um NOVO recebimento'; btn.style.background='#2e7d32'; btn.disabled=false; btn.dataset.novo='1';
+    note.textContent='✓ '+state.fotos.length+' foto(s) + '+state.videos.length+' vídeo(s) + etiqueta → '+monthName+'/'+osFolderName+
+      '. A tela continua aberta: pode reimprimir a etiqueta. Para começar outro, toque no botão verde.';
+    liberarTela();
   } catch(e) {
     btn.textContent='❌ Erro — tocar para tentar de novo'; btn.disabled=false;
     note.textContent='Erro: '+e.message+' — o que já subiu não será enviado de novo.';
@@ -2491,6 +2496,7 @@ function resetForm() {
   });
   var driveNote2 = document.getElementById('drive-note-2');
   if(driveNote2) driveNote2.textContent='Salva fotos, vídeos e resumo na pasta da OS no Drive';
+  ['btn-save-drive','btn-save-drive-2'].forEach(function(id){ var b=document.getElementById(id); if(b){ b.dataset.novo=''; b.textContent='☁️ Salvar no Drive'; b.style.background=''; b.disabled=false; } }); // v4.12
   try { onChegadaChange(); } catch(_) {}
   try { onTipoChange(); } catch(_) {}
   // limpa equipamentos extras e acessórios; volta "Sem acessórios" marcado; zera o nº da OS no topo/etiqueta
