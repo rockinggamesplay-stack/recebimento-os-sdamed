@@ -776,7 +776,7 @@ body {
 
 <script>
 // ── Versão do app: se o celular abrir uma versão antiga do cache, recarrega sozinho ──
-var APP_VERSION = '4.10';
+var APP_VERSION = '4.11';
 (function checkAppVersion() {
   var ve = document.getElementById('app-ver');
   if (ve) ve.textContent = 'versão ' + APP_VERSION;
@@ -1370,7 +1370,7 @@ function openCamera(type) {
 
   // Sem resolução definida o Chrome usa 640x480 (vídeo pixelado). Pede HD.
   var constraints = (type === 'videos')
-    ? { video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: true } // v4.9: Full HD
+    ? { video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: true } // v4.11: volta HD (Full HD travava no celular)
     : { video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 } } };
 
   navigator.mediaDevices.getUserMedia(constraints)
@@ -1557,7 +1557,13 @@ function startStampedStream() {
   var c = document.createElement('canvas');
   if (!c.captureStream) return null;
   c.width = video.videoWidth; c.height = video.videoHeight;
-  var ctx = c.getContext('2d');
+  var ctx = c.getContext('2d', { alpha: false, desynchronized: true }); // v4.11: canvas mais leve
+  // v4.11: 1 quadro gravado para cada quadro da câmera (requestFrame) → vídeo sem trancos
+  var out = null, vTrack = null;
+  if (video.requestVideoFrameCallback) {
+    try { out = c.captureStream(0); vTrack = out.getVideoTracks()[0]; if (!vTrack || !vTrack.requestFrame) { out = null; vTrack = null; } } catch (_) { out = null; vTrack = null; }
+  }
+  if (!out) out = c.captureStream(30);
   var osNum = document.getElementById('f-os') ? document.getElementById('f-os').value.trim() : '';
   var lastSec = -1, lines = [];
   stampActive = true;
@@ -1573,11 +1579,11 @@ function startStampedStream() {
     }
     ctx.drawImage(video, 0, 0, c.width, c.height);
     drawStampBox(ctx, c.width, c.height, lines);
+    if (vTrack) try { vTrack.requestFrame(); } catch (_) {}
     if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(frame);
     else requestAnimationFrame(frame);
   }
   frame();
-  var out = c.captureStream(30);
   camStream.getAudioTracks().forEach(function(t) { out.addTrack(t); });
   stampStream = out;
   return out;
