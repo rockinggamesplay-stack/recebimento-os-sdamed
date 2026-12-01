@@ -783,7 +783,7 @@ body {
 
 <script>
 // ── Versão do app: se o celular abrir uma versão antiga do cache, recarrega sozinho ──
-var APP_VERSION = '4.13';
+var APP_VERSION = '4.14';
 (function checkAppVersion() {
   var ve = document.getElementById('app-ver');
   if (ve) ve.textContent = 'versão ' + APP_VERSION;
@@ -1025,7 +1025,22 @@ function addVideo(file) {
   renderGrid('videos');
 }
 
+// v4.14: se algo mudar depois de "Salvo!", o botão verde volta a ser "Salvar" — assim nada acrescentado depois se perde
+function marcarAlteradoAposSalvar() {
+  var alterou = false;
+  ['btn-save-drive', 'btn-save-drive-2'].forEach(function(id) {
+    var b = document.getElementById(id);
+    if (b && b.dataset.novo === '1') { b.dataset.novo = ''; b.textContent = '☁️ Salvar no Drive (alterações)'; b.style.background = ''; alterou = true; }
+  });
+  if (!alterou) return;
+  if (state.salvo) { state.salvo.ficha = false; state.salvo.etiqueta = false; } // reenvia a ficha (planilha) e a etiqueta atualizadas
+  var n = document.getElementById('drive-note-2');
+  if (n) n.textContent = 'Houve mudança depois de salvar: toque em Salvar de novo (envia só o que mudou, sem duplicar fotos e vídeos).';
+}
+document.addEventListener('input', function(e) { var t = e.target; if (t && t.closest && (t.closest('#tab-dados') || t.id === 'f-nfentrada')) marcarAlteradoAposSalvar(); }, true);
+document.addEventListener('change', function(e) { var t = e.target; if (t && t.closest && (t.closest('#tab-dados') || t.id === 'f-nfentrada')) marcarAlteradoAposSalvar(); }, true);
 function renderGrid(type) {
+  try { if (!rascRestaurando) marcarAlteradoAposSalvar(); } catch (_) {}
   var items = state[type];
   var grid  = document.getElementById('grid-' + type);
   var cnt   = document.getElementById('cnt-' + type);
@@ -1905,25 +1920,43 @@ function arrToB64(arr) {
   return btoa(parts.join(''));
 }
 
-async function gasCall(payload) {
-  var r = await fetch(APPS_SCRIPT_URL, {
-    method: 'POST',
-    headers: {'Content-Type': 'text/plain'},
-    body: JSON.stringify(payload)
-  });
-  if (!r.ok) throw new Error('Apps Script erro HTTP ' + r.status);
-  var d = await r.json();
-  if (!d.ok) throw new Error(d.error || 'Erro no servidor');
-  return d;
+async function gasCall(payload, ms) {
+  // v4.14: tempo-limite (rede ruim não deixa o botão preso em "Salvando...")
+  var ctl = window.AbortController ? new AbortController() : null;
+  var tm = ctl ? setTimeout(function() { try { ctl.abort(); } catch (_) {} }, ms || 150000) : null;
+  try {
+    var r = await fetch(APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: {'Content-Type': 'text/plain'},
+      body: JSON.stringify(payload),
+      signal: ctl ? ctl.signal : undefined
+    });
+    if (!r.ok) throw new Error('Apps Script erro HTTP ' + r.status);
+    var d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'Erro no servidor');
+    return d;
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('o servidor não respondeu a tempo (internet fraca?)');
+    throw e;
+  } finally { if (tm) clearTimeout(tm); }
+}
+// v4.14: tenta de novo sozinho (3 vezes) antes de mostrar erro — falhas rápidas de internet/servidor
+async function gasCallRetry(payload, ms) {
+  var err;
+  for (var t = 0; t < 3; t++) {
+    try { return await gasCall(payload, ms); }
+    catch (e) { err = e; if (t < 2) await new Promise(function(r) { setTimeout(r, t ? 8000 : 3000); }); }
+  }
+  throw err;
 }
 
 async function gasFolder(name, parentId) {
-  var d = await gasCall({action: 'getOrCreateFolder', folderName: name, parentId: parentId});
+  var d = await gasCallRetry({action: 'getOrCreateFolder', folderName: name, parentId: parentId});
   return d.result.folderId;
 }
 
 async function gasUploadB64(name, b64, mime, folderId) {
-  return gasCall({action: 'upload', folderId: folderId, fileName: name, mimeType: mime, base64: b64});
+  return gasCallRetry({action: 'upload', folderId: folderId, fileName: name, mimeType: mime, base64: b64});
 }
 
 // ── Forma de chegada: mostra campos conforme a opção ──
@@ -2108,7 +2141,7 @@ async function gasUploadGrande(name, blob, mime, folderId, onProg, item) {
     var r = null, tries = 0;
     while (true) {
       try {
-        r = await gasCall({action: 'uploadChunk', uploadUrl: url, base64: b64, start: start, total: blob.size, mimeType: mime});
+        r = await gasCall({action: 'uploadChunk', uploadUrl: url, base64: b64, start: start, total: blob.size, mimeType: mime}, 360000);
         break;
       } catch (e) {
         if (++tries >= 6) throw e;
@@ -2235,7 +2268,7 @@ async function doSaveToDrive(btnId, noteId) {
         }
         if (vi.temp && vRes && vRes.fileId) {
           note.textContent='Colocando o vídeo '+(i+1)+' na pasta da OS...';
-          await gasCall({action: 'moveFile', fileId: vRes.fileId, folderId: recId, name: vNome});
+          await gasCallRetry({action: 'moveFile', fileId: vRes.fileId, folderId: recId, name: vNome});
         }
         vi.enviado = true;
         salvarRascunhoLogo();
@@ -2333,7 +2366,7 @@ function iniciarEnvioAoVivo(rec) {
     var tudo = new Blob(lv.pend), parte = tudo.slice(0, UPLOAD_CHUNK), start = lv.sent;
     lv.pend = [tudo.slice(UPLOAD_CHUNK)]; lv.pendBytes -= UPLOAD_CHUNK;
     lv.sending = blobToB64(parte)
-      .then(function(b64) { return gasCall({action: 'uploadChunk', uploadUrl: lv.url, base64: b64, start: start, mimeType: mime}); })
+      .then(function(b64) { return gasCall({action: 'uploadChunk', uploadUrl: lv.url, base64: b64, start: start, mimeType: mime}, 360000); })
       .then(function(r) {
         lv.sent = (r.result && typeof r.result.next === 'number') ? r.result.next : start + UPLOAD_CHUNK;
         if (lv.sent !== start + UPLOAD_CHUNK) lv.parado = true; // o resto é acertado ao salvar
