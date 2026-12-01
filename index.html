@@ -477,7 +477,7 @@ body {
 </div>
 
 <div class="header">
-  <div class="header-title">SDAMED · RECEBIMENTO</div>
+  <div class="header-title">SDAMED · RECEBIMENTO <span id="hdr-ver" style="font-size:10px;text-transform:none;letter-spacing:0;opacity:.85;"></span></div>
   <div class="header-os"><span id="hdr-os-lbl">OS</span>: <span id="hdr-os">——</span></div>
 </div>
 
@@ -776,10 +776,11 @@ body {
 
 <script>
 // ── Versão do app: se o celular abrir uma versão antiga do cache, recarrega sozinho ──
-var APP_VERSION = '4.9';
+var APP_VERSION = '4.10';
 (function checkAppVersion() {
   var ve = document.getElementById('app-ver');
   if (ve) ve.textContent = 'versão ' + APP_VERSION;
+  var hv = document.getElementById('hdr-ver'); if (hv) hv.textContent = '· v' + APP_VERSION; // v4.10: versão sempre visível no topo
   try {
     fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' })
       .then(function(r) { return r.text(); })
