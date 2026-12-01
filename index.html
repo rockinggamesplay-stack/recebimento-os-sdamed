@@ -478,7 +478,7 @@ body {
 
 <div class="header">
   <div class="header-title">SDAMED · RECEBIMENTO</div>
-  <div class="header-os"><span>OS</span>: <span id="hdr-os">——</span></div>
+  <div class="header-os"><span id="hdr-os-lbl">OS</span>: <span id="hdr-os">——</span></div>
 </div>
 
 <div class="tabs">
@@ -541,7 +541,7 @@ body {
   <div class="field">
     <label>Tipo de entrada</label>
     <select id="f-tipo" onchange="onTipoChange()">
-      <option value="">Reparo / OS (padrão)</option>
+      <option value="">Reparo / OS</option>
       <option value="Devolução de venda">Devolução de venda</option>
     </select>
   </div>
@@ -776,7 +776,7 @@ body {
 
 <script>
 // ── Versão do app: se o celular abrir uma versão antiga do cache, recarrega sozinho ──
-var APP_VERSION = '4.7';
+var APP_VERSION = '4.8';
 (function checkAppVersion() {
   var ve = document.getElementById('app-ver');
   if (ve) ve.textContent = 'versão ' + APP_VERSION;
@@ -818,11 +818,12 @@ function refDevolucao() {
 function labelDevPreview() {
   var dev = ehDevolucao();
   var lo = document.querySelector('#label-el .l-os'); if (lo) lo.textContent = dev ? 'DEV ' : 'OS ';
+  var hl = document.getElementById('hdr-os-lbl'); if (hl) hl.textContent = dev ? 'DEVOLUÇÃO' : 'OS'; // v4.8
   if (!dev) return;
   var r = refDevolucao() || refSemOS().replace(/^DEV /, '');
   document.getElementById('lbl-os-num').textContent = r || '——';
   var nfv = document.getElementById('f-nfvenda'), pvv = document.getElementById('f-pv');
-  document.getElementById('hdr-os').textContent = 'DEV ' + (((nfv && nfv.value.trim()) || (pvv && pvv.value.trim()) || r || '——').slice(0, 14));
+  document.getElementById('hdr-os').textContent = (((nfv && nfv.value.trim()) || (pvv && pvv.value.trim()) || r || '——').slice(0, 14));
 }
 function onTipoChange() {
   var dev = ehDevolucao();
@@ -1312,6 +1313,7 @@ var camPhotoCount = 0;
 // Drive config via Apps Script Web App (sem OAuth)
 var APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzOOu_u7pNqp_qdGtW3T1jiIJFc0SOAElbru3aN1EgsTRwF0kQF5fcJScL_IQPfCEqy/exec';
 var DRIVE_ROOT_ID   = '1WkvNlA_TFkrloSZStoPdVraoewQAXq-q';
+var DEV_ROOT_ID     = '1iMoQ9SNwbvD_-zV4auIJtgtNz3gjUAMc'; // v4.8: "Recebimento — Devoluções"
 var DRIVE_2026_ID   = '1zS-9lsVY5Gdt5ueGWkBNg73yQAu1EBTq';
 var MONTHS_PT = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 
@@ -1890,7 +1892,7 @@ function coletarRegistro(now) {
     dataHoraCelular: now.toISOString(),
     dataHoraTexto: now.toLocaleDateString('pt-BR') + ' ' + now.toLocaleTimeString('pt-BR'),
     os: g('f-os'),
-    referencia: g('f-os') ? 'OS-' + g('f-os') : 'OS - ' + (refSemOS() || 'SEM IDENTIFICAÇÃO'),
+    referencia: g('f-os') ? 'OS-' + g('f-os') : (ehDevolucao() ? (refSemOS() || 'DEV SEM IDENTIFICAÇÃO') : 'OS - ' + (refSemOS() || 'SEM IDENTIFICAÇÃO')),
     recebidoPor: g('f-recebedor'),
     remetente: g('f-remetente'),
     formaChegada: g('f-chegada'),
@@ -2093,11 +2095,13 @@ async function doSaveToDrive(btnId, noteId) {
     var timeStr=String(now.getHours()).padStart(2,'0')+String(now.getMinutes()).padStart(2,'0');
     var semOS=!osNum;
     if(semOS) osNum=refSemOS()||('SEM IDENTIFICACAO '+dateStr+'-'+timeStr);
-    var osFolderName=semOS?'OS - '+osNum:'OS-'+osNum;
+    var dev=ehDevolucao(); // v4.8: devolução vai para a pasta "Recebimento — Devoluções", pasta "DEV NF xxx PV yyy"
+    var osFolderName=dev?osNum:(semOS?'OS - '+osNum:'OS-'+osNum);
+    var arqRef=dev?osNum:'OS-'+osNum;
 
     var recId = (sv.folderName === osFolderName && sv.recId) ? sv.recId : null;
     if (!recId) {
-      var rootId=DRIVE_ROOT_ID;
+      var rootId=dev?DEV_ROOT_ID:DRIVE_ROOT_ID;
       var yearId=await gasFolder(String(yr),rootId);
       var monthId=await gasFolder(monthName,yearId);
       var osId=await gasFolder(osFolderName,monthId);
@@ -2111,7 +2115,7 @@ async function doSaveToDrive(btnId, noteId) {
       var txt=montarResumoTxt(registro);
       note.textContent='Salvando resumo...';
       var txtB64 = btoa(unescape(encodeURIComponent(txt)));
-      await gasUploadB64('recebimento_OS-'+osNum+'_'+dateStr+'_'+timeStr+'.txt', txtB64, 'text/plain', recId);
+      await gasUploadB64('recebimento_'+arqRef+'_'+dateStr+'_'+timeStr+'.txt', txtB64, 'text/plain', recId);
       sv.txt = true;
     }
     // Photos
@@ -2178,12 +2182,12 @@ async function doSaveToDrive(btnId, noteId) {
         var lId=lCt.getImageData(0,0,LPW,LPH); var lp=lId.data;
         for(var li=0;li<lp.length;li+=4){var lg=0.299*lp[li]+0.587*lp[li+1]+0.114*lp[li+2];var lv=lg<180?0:255;lp[li]=lp[li+1]=lp[li+2]=lv;lp[li+3]=255;}
         lCt.putImageData(lId,0,0);
-        await gasUploadB64('etiqueta_OS-'+osNum+'_'+dateStr+'_'+timeStr+'.png',lCv.toDataURL('image/png').split(',')[1],'image/png',recId);
+        await gasUploadB64('etiqueta_'+arqRef+'_'+dateStr+'_'+timeStr+'.png',lCv.toDataURL('image/png').split(',')[1],'image/png',recId);
         sv.etiqueta = true;
         // v4.3: PDF no tamanho exato da etiqueta (50×30 ou 50×40 mm), para reimprimir pelo Drive na NIIMBOT
         try {
           var lPdf = await gerarPdfEtiqueta(lCv, 50, labelSizeMm);
-          await gasUploadB64('imprimir_etiqueta_OS-'+osNum+'_50x'+labelSizeMm+'mm.pdf', lPdf, 'application/pdf', recId);
+          await gasUploadB64('imprimir_etiqueta_'+arqRef+'_50x'+labelSizeMm+'mm.pdf', lPdf, 'application/pdf', recId);
         } catch(pe) { console.warn('[etiqueta pdf] não salvo:', pe); }
       } catch(le) { console.warn('[etiqueta] não salva:', le); }
     }
@@ -2193,7 +2197,7 @@ async function doSaveToDrive(btnId, noteId) {
         note.textContent='Salvando ficha de dados...';
         registro.videosPendentes = falhasVideo.length;
         var fichaB64=btoa(unescape(encodeURIComponent(JSON.stringify(registro,null,2))));
-        await gasUploadB64('registro_'+registro.id+'_OS-'+osNum+'.json',fichaB64,'application/json',recId);
+        await gasUploadB64('registro_'+registro.id+'_'+arqRef+'.json',fichaB64,'application/json',recId);
         sv.ficha = true;
       } catch(fe) { console.warn('[ficha] não salva:', fe); }
     }
