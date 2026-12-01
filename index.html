@@ -776,7 +776,7 @@ body {
 
 <script>
 // ── Versão do app: se o celular abrir uma versão antiga do cache, recarrega sozinho ──
-var APP_VERSION = '4.8';
+var APP_VERSION = '4.9';
 (function checkAppVersion() {
   var ve = document.getElementById('app-ver');
   if (ve) ve.textContent = 'versão ' + APP_VERSION;
@@ -980,14 +980,15 @@ function compressAndAdd(file) {
   reader.onload = function(e) {
     var img = new Image();
     img.onload = function() {
-      var maxW = 1920;
+      var maxW = 2560; // v4.9 (antes 1920)
       var scale = Math.max(img.width, img.height) > maxW ? maxW / Math.max(img.width, img.height) : 1;
       var w = Math.round(img.width * scale);
       var h = Math.round(img.height * scale);
       var canvas = document.createElement('canvas');
       canvas.width = w; canvas.height = h;
-      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-      var dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      var cg = canvas.getContext('2d'); cg.imageSmoothingEnabled = true; cg.imageSmoothingQuality = 'high';
+      cg.drawImage(img, 0, 0, w, h);
+      var dataUrl = canvas.toDataURL('image/jpeg', 0.85);
       var origKB  = Math.round(file.size / 1024);
       var compKB  = Math.round(dataUrl.length * 0.75 / 1024);
       state.fotos.push({ dataUrl: dataUrl, origKB: origKB, compKB: compKB, name: file.name });
@@ -1368,12 +1369,16 @@ function openCamera(type) {
 
   // Sem resolução definida o Chrome usa 640x480 (vídeo pixelado). Pede HD.
   var constraints = (type === 'videos')
-    ? { video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: true }
-    : { video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } };
+    ? { video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: true } // v4.9: Full HD
+    : { video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 } } };
 
   navigator.mediaDevices.getUserMedia(constraints)
     .then(function(stream) {
       camStream = stream;
+      try { // v4.9: foco contínuo quando o celular permite (nº de série / plaqueta mais nítidos)
+        var tk = stream.getVideoTracks()[0], cp = tk.getCapabilities ? tk.getCapabilities() : {};
+        if (cp.focusMode && cp.focusMode.indexOf('continuous') >= 0) tk.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function() {});
+      } catch (_) {}
       var video = document.getElementById('cam-video');
       video.srcObject = stream;
     })
@@ -1411,14 +1416,53 @@ function closeCamera() {
   recordedChunks = [];
 }
 
+// v4.9: a foto usa a câmera de FOTO do celular (ImageCapture.takePhoto: sensor inteiro, foco e processamento de foto).
+// Sem suporte, demora (>4 s) ou orientação diferente da tela → usa o quadro do vídeo, como antes.
+var fotoOcupada = false;
 function capturePhoto() {
   var video = document.getElementById('cam-video');
+  if (!video.videoWidth || fotoOcupada) return;
+  var track = camStream && camStream.getVideoTracks && camStream.getVideoTracks()[0];
+  if (!track || !window.ImageCapture || !window.createImageBitmap) { capturePhotoDe(null); return; }
+  fotoOcupada = true;
+  var fl0 = document.getElementById('cam-flash'); if (fl0) { fl0.style.transition = 'none'; fl0.style.opacity = '0.4'; }
+  var feito = false;
+  function fim(src) {
+    if (feito) { if (src && src.close) try { src.close(); } catch (_) {} return; }
+    feito = true; clearTimeout(timer); fotoOcupada = false;
+    capturePhotoDe(src);
+  }
+  var timer = setTimeout(function() { fim(null); }, 4000);
+  try {
+    var ic = new ImageCapture(track);
+    (ic.getPhotoCapabilities ? ic.getPhotoCapabilities().catch(function() { return {}; }) : Promise.resolve({}))
+      .then(function(caps) {
+        var opt = {};
+        if (caps && caps.fillLightMode && caps.fillLightMode.indexOf('off') >= 0) opt.fillLightMode = 'off'; // sem flash
+        return ic.takePhoto(opt);
+      })
+      .then(function(blob) { return createImageBitmap(blob); })
+      .then(function(bmp) {
+        var v = document.getElementById('cam-video');
+        var mesmaOrient = (v.videoHeight > v.videoWidth) === (bmp.height > bmp.width);
+        var maior = Math.max(bmp.width, bmp.height) >= Math.max(v.videoWidth, v.videoHeight);
+        if (mesmaOrient && maior) fim(bmp); else { try { bmp.close(); } catch (_) {} fim(null); }
+      })
+      .catch(function() { fim(null); });
+  } catch (e) { fim(null); }
+}
+function capturePhotoDe(src) {
+  var video = document.getElementById('cam-video');
   if (!video.videoWidth) return;
+  var sw = src ? src.width : video.videoWidth, sh = src ? src.height : video.videoHeight;
+  var sc = Math.min(1, 2560 / Math.max(sw, sh)); // v4.9: lado maior até 2560 px (antes 1920)
   var canvas = document.createElement('canvas');
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
+  canvas.width = Math.round(sw * sc);
+  canvas.height = Math.round(sh * sc);
   var ctx = canvas.getContext('2d');
-  ctx.drawImage(video, 0, 0);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src || video, 0, 0, canvas.width, canvas.height);
+  if (src && src.close) try { src.close(); } catch (_) {}
 
   // ── Timestamp overlay ──────────────────────────────────────────────────
   var now = new Date();
@@ -1459,8 +1503,8 @@ function capturePhoto() {
   });
   // ── fim do overlay ─────────────────────────────────────────────────────
 
-  // compress (lado maior até 1920px)
-  var maxW = 1920;
+  // compress (lado maior até 2560px — já reduzido acima)
+  var maxW = 2560;
   var scale = Math.max(canvas.width, canvas.height) > maxW ? maxW / Math.max(canvas.width, canvas.height) : 1;
   if (scale < 1) {
     var c2 = document.createElement('canvas');
@@ -1469,7 +1513,7 @@ function capturePhoto() {
     c2.getContext('2d').drawImage(canvas, 0, 0, c2.width, c2.height);
     canvas = c2;
   }
-  var dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+  var dataUrl = canvas.toDataURL('image/jpeg', 0.85);
   var compKB = Math.round(dataUrl.length * 0.75 / 1024);
   // Flash effect
   var fl = document.getElementById('cam-flash');
@@ -1554,7 +1598,7 @@ function toggleRecording() {
      'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].some(function(t) {
       if (MediaRecorder.isTypeSupported(t)) { mimeType = t; return true; } return false;
     });
-    var opts = { videoBitsPerSecond: 2500000, audioBitsPerSecond: 96000 };
+    var opts = { videoBitsPerSecond: 3000000, audioBitsPerSecond: 96000 }; // v4.9: Full HD a 3 Mbps (+20% de tamanho)
     if (mimeType) opts.mimeType = mimeType;
     var recStream = null;
     try { recStream = startStampedStream(); } catch(e) { recStream = null; }
