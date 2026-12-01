@@ -539,6 +539,50 @@ body {
   <div class="section-title">IDENTIFICAÇÃO</div>
 
   <div class="field">
+    <label>Tipo de entrada</label>
+    <select id="f-tipo" onchange="onTipoChange()">
+      <option value="">Reparo / OS (padrão)</option>
+      <option value="Devolução de venda">Devolução de venda</option>
+    </select>
+  </div>
+  <div id="box-dev" style="display:none;">
+    <div style="margin:0 0 10px;padding:8px 10px;border-radius:6px;background:#fff3e0;color:#e65100;font-size:13px;">Devolução não usa nº de OS: a pasta e a etiqueta usam a NF de venda e/ou o PV. O produto fica no <b>Não Conforme</b> até a validação da Assistência Técnica.</div>
+    <div class="field">
+      <label>NF de venda</label>
+      <input type="text" id="f-nfvenda" placeholder="Ex: 49204" inputmode="numeric" oninput="updateHeaderOS()">
+    </div>
+    <div class="field">
+      <label>PV (pedido de venda)</label>
+      <input type="text" id="f-pv" placeholder="Ex: 12345" inputmode="numeric" oninput="updateHeaderOS()">
+      <div style="font-size:12px;color:#777;margin-top:4px;">Preencha a NF de venda, o PV ou os dois.</div>
+    </div>
+    <div class="field">
+      <label>OS relacionada (se o equipamento já teve OS)</label>
+      <input type="number" id="f-osrel" placeholder="(opcional)" inputmode="numeric">
+    </div>
+    <div class="field">
+      <label>Motivo da devolução</label>
+      <select id="f-motivo">
+        <option value="">Selecione...</option>
+        <option value="Arrependimento / desistência">Arrependimento / desistência</option>
+        <option value="Defeito">Defeito</option>
+        <option value="Erro de envio">Erro de envio (produto ou quantidade)</option>
+        <option value="Avaria no transporte">Avaria no transporte</option>
+        <option value="Outro">Outro (explicar nas observações)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Estado do produto</label>
+      <select id="f-estadoprod">
+        <option value="">Selecione...</option>
+        <option value="Lacrado / sem uso">Lacrado / sem uso</option>
+        <option value="Aberto, sem sinais de uso">Aberto, sem sinais de uso</option>
+        <option value="Com sinais de uso">Com sinais de uso</option>
+        <option value="Avariado / defeito aparente">Avariado / defeito aparente</option>
+      </select>
+    </div>
+  </div>
+  <div class="field" id="fld-os">
     <label>Número da OS <span class="req">*</span></label>
     <input type="number" id="f-os" placeholder="Ex: 6123"
            inputmode="numeric" oninput="updateHeaderOS()" onchange="verificarOSExistente()">
@@ -644,7 +688,7 @@ body {
     </select>
   </div>
   <div class="field">
-    <label>Equipamento conforme descrito na OS? <span class="req">*</span></label>
+    <label id="lbl-conforme">Equipamento conforme descrito na OS? <span class="req">*</span></label>
     <select id="f-conforme">
       <option value="">Selecione...</option>
       <option value="Sim">Sim</option>
@@ -671,7 +715,7 @@ body {
     </select>
   </div>
   <div class="field" id="box-nfremessa" style="display:none;">
-    <label>Contribuinte: a NF de remessa (reparo) veio junto?</label>
+    <label id="lbl-nfremessa">Contribuinte: a NF de remessa (reparo) veio junto?</label>
     <select id="f-nfremessa">
       <option value="">Selecione...</option>
       <option value="Sim">Sim — veio a NF</option>
@@ -732,7 +776,7 @@ body {
 
 <script>
 // ── Versão do app: se o celular abrir uma versão antiga do cache, recarrega sozinho ──
-var APP_VERSION = '4.6';
+var APP_VERSION = '4.7';
 (function checkAppVersion() {
   var ve = document.getElementById('app-ver');
   if (ve) ve.textContent = 'versão ' + APP_VERSION;
@@ -764,6 +808,37 @@ function toggleNfRemessa() {
   b.style.display = mostra ? '' : 'none';
   if (!mostra) { var n = document.getElementById('f-nfremessa'); if (n) n.value = ''; }
 }
+// v4.7: tipo de entrada (Reparo / Devolução de venda). Reparo continua exatamente igual.
+function ehDevolucao() { var t = document.getElementById('f-tipo'); return !!(t && t.value === 'Devolução de venda'); }
+function refDevolucao() {
+  var g = function(id) { var el = document.getElementById(id); return el ? String(el.value).replace(/[\\/:*?"<>|#%.]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase() : ''; };
+  var nf = g('f-nfvenda'), pv = g('f-pv');
+  return [nf ? 'NF ' + nf : '', pv ? 'PV ' + pv : ''].filter(String).join(' ');
+}
+function labelDevPreview() {
+  var dev = ehDevolucao();
+  var lo = document.querySelector('#label-el .l-os'); if (lo) lo.textContent = dev ? 'DEV ' : 'OS ';
+  if (!dev) return;
+  var r = refDevolucao() || refSemOS().replace(/^DEV /, '');
+  document.getElementById('lbl-os-num').textContent = r || '——';
+  var nfv = document.getElementById('f-nfvenda'), pvv = document.getElementById('f-pv');
+  document.getElementById('hdr-os').textContent = 'DEV ' + (((nfv && nfv.value.trim()) || (pvv && pvv.value.trim()) || r || '——').slice(0, 14));
+}
+function onTipoChange() {
+  var dev = ehDevolucao();
+  var b = document.getElementById('box-dev'), fo = document.getElementById('fld-os');
+  if (b) b.style.display = dev ? '' : 'none';
+  if (fo) fo.style.display = dev ? 'none' : '';
+  if (dev) {
+    var os = document.getElementById('f-os'); if (os) os.value = '';
+    var av = document.getElementById('aviso-os'); if (av) av.style.display = 'none';
+  }
+  var lc = document.getElementById('lbl-conforme');
+  if (lc) lc.innerHTML = (dev ? 'Produto conforme a NF de venda?' : 'Equipamento conforme descrito na OS?') + ' <span class="req">*</span>';
+  var ln = document.getElementById('lbl-nfremessa');
+  if (ln) ln.textContent = dev ? 'Contribuinte: a NF de devolução do cliente veio junto?' : 'Contribuinte: a NF de remessa (reparo) veio junto?';
+  try { updateHeaderOS(); } catch (_) {}
+}
 var CHAVE_QR = novaChaveQR();
 var state = {
   fotos: [],
@@ -789,6 +864,7 @@ function updateHeaderOS() {
   var v = document.getElementById('f-os').value.trim() || '——';
   document.getElementById('hdr-os').textContent = v;
   document.getElementById('lbl-os-num').textContent = v;
+  labelDevPreview();
   updateQR();
 }
 
@@ -1023,6 +1099,7 @@ function updateLabel() {
   if (lote) equipText += ' · LOT ' + lote;
   document.getElementById('lbl-equip').textContent = equipText;
 
+  labelDevPreview();
   updateQR(osNum, equip, serie);
 }
 
@@ -1049,6 +1126,7 @@ function updateLabelTextOnly() {
   if (serie) equipText += ' · SN ' + serie;
   if (lote) equipText += ' · LOT ' + lote;
   document.getElementById('lbl-equip').textContent = equipText;
+  labelDevPreview();
   // Propositalmente NÃO chama updateQR() — o canvas do QR já foi renderizado
   // pelos handlers onChange e deve ser preservado intacto para a impressão.
 }
@@ -1345,7 +1423,7 @@ function capturePhoto() {
   var dateStr = now.toLocaleDateString('pt-BR') + ' ' + now.toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit',second:'2-digit'});
   var osNum = document.getElementById('f-os') ? document.getElementById('f-os').value.trim() : '';
   var lines = ['SDAMed'];
-  if (osNum) lines.push('OS: ' + osNum);
+  if (osNum) lines.push('OS: ' + osNum); else if (ehDevolucao()) lines.push(refSemOS());
   lines.push(dateStr);
   if (currentLocation) lines.push('📍 ' + currentLocation);
 
@@ -1442,7 +1520,7 @@ function startStampedStream() {
     if (now.getSeconds() !== lastSec) {
       lastSec = now.getSeconds();
       lines = ['SDAMed'];
-      if (osNum) lines.push('OS: ' + osNum);
+      if (osNum) lines.push('OS: ' + osNum); else if (ehDevolucao()) lines.push(refSemOS());
       lines.push(now.toLocaleDateString('pt-BR') + ' ' + now.toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit',second:'2-digit'}));
       if (currentLocation) lines.push('📍 ' + currentLocation);
     }
@@ -1605,7 +1683,7 @@ function updateResumo() {
 
   // Checklist items
   var checks = [
-    { label: 'Número da OS',      ok: !!os   },
+    ehDevolucao() ? { label: 'NF de venda ou PV', ok: !!refDevolucao() } : { label: 'Número da OS',      ok: !!os   },
     { label: 'Remetente',         ok: !!rem  },
     { label: 'Transportadora',    ok: !!tra  },
     { label: 'Equipamento 1',     ok: !!eq1m },
@@ -1829,6 +1907,12 @@ function coletarRegistro(now) {
     chaveQR: CHAVE_QR,
     nfRemessa: g('f-contribuinte') === 'Sim' ? g('f-nfremessa') : '',
     nfEntrada: g('f-nfentrada'),
+    tipoEntrada: ehDevolucao() ? 'Devolução de venda' : 'Reparo',
+    nfVenda: ehDevolucao() ? g('f-nfvenda') : '',
+    pv: ehDevolucao() ? g('f-pv') : '',
+    osRelacionada: ehDevolucao() ? g('f-osrel') : '',
+    motivoDevolucao: ehDevolucao() ? g('f-motivo') : '',
+    estadoProduto: ehDevolucao() ? g('f-estadoprod') : '',
     embalagem: g('f-embalagem'),
     conforme: g('f-conforme'),
     observacoes: g('f-obs'),
@@ -1842,6 +1926,9 @@ function montarResumoTxt(r) {
   // Texto para as OBS da NF de entrada: só OS, equipamentos e acessórios
   // (o restante dos dados fica na ficha .json, na planilha e no relatório técnico)
   var L = [];
+  if (r.tipoEntrada === 'Devolução de venda') // v4.7
+    L.push('Devolução ref. ' + ([r.nfVenda ? 'NF ' + r.nfVenda : '', r.pv ? 'PV ' + r.pv : ''].filter(String).join(' / ') || refSemOS().replace(/^DEV /, '')));
+  else
   L.push('RECEBIMENTO — ' + (r.os ? 'OS ' + r.os : r.referencia + ' (sem nº de OS)'));
   if (r.equipamentos.length) {
     r.equipamentos.forEach(function(e, i) {
@@ -1861,6 +1948,11 @@ function montarResumoTxt(r) {
 
 // Nome do cliente/remetente em maiúsculas, limpo para nome de pasta
 function refSemOS() {
+  if (ehDevolucao()) { // v4.7: devolução = "DEV NF xxx PV yyy" (pasta "OS - DEV ...", QR e planilha)
+    var rd = refDevolucao(), re = document.getElementById('f-remetente');
+    if (!rd) rd = (re ? re.value : '').toUpperCase().replace(/[\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return rd ? 'DEV ' + rd : '';
+  }
   var el = document.getElementById('f-remetente');
   return (el ? el.value : '').toUpperCase().replace(/[\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
@@ -2268,7 +2360,7 @@ function limparRascunho() {
 function restaurarRascunho() {
   var r = null; try { r = JSON.parse(localStorage.getItem(RASC_KEY) || 'null'); } catch (_) {}
   if (!r) return;
-  var temCampo = ['f-os', 'f-remetente', 'eq1-modelo', 'eq1-serie', 'f-obs', 'f-garantia', 'f-embalagem'].some(function(k) {
+  var temCampo = ['f-os', 'f-nfvenda', 'f-pv', 'f-remetente', 'eq1-modelo', 'eq1-serie', 'f-obs', 'f-garantia', 'f-embalagem'].some(function(k) {
     return r.campos && typeof r.campos[k] === 'string' && r.campos[k].trim() !== '';
   });
   if (!temCampo && !(r.fotos || []).length && !(r.videos || []).length) return;
@@ -2282,12 +2374,13 @@ function restaurarRascunho() {
     });
     var cb = document.getElementById('cb-sem-acess'); if (cb) toggleAcessorios(cb);
     try { toggleNfRemessa(); } catch (_) {}
+    try { onTipoChange(); } catch (_) {}
     try { onChegadaChange(); } catch (_) {}
     if (r.chave) CHAVE_QR = r.chave;
     if (r.salvo) state.salvo = r.salvo;
     try { updateHeaderOS(); } catch (_) {}
   } finally { rascRestaurando = false; }
-  var osTxt = (r.campos && r.campos['f-os']) ? 'OS ' + r.campos['f-os'] : 'entrada sem nº de OS';
+  var osTxt = (r.campos && r.campos['f-os']) ? 'OS ' + r.campos['f-os'] : ((r.campos && r.campos['f-tipo'] === 'Devolução de venda') ? 'devolução' : 'entrada sem nº de OS');
   var av = document.createElement('div');
   av.id = 'aviso-rascunho';
   av.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;background:#1b5e20;color:#fff;padding:10px 12px;' +
@@ -2337,12 +2430,14 @@ function resetForm() {
   renderGrid('videos');
   ['f-os','f-remetente','f-transportadora','eq1-modelo','eq1-serie','eq1-lote',
    'eq2-modelo','eq2-serie','eq2-lote','f-embalagem','f-conforme','f-obs',
-   'f-chegada','f-rastreio','f-nf','f-volumes','f-peso','f-garantia','f-contribuinte','f-nfremessa','f-nfentrada'].forEach(function(id){
+   'f-chegada','f-rastreio','f-nf','f-volumes','f-peso','f-garantia','f-contribuinte','f-nfremessa','f-nfentrada',
+   'f-tipo','f-nfvenda','f-pv','f-osrel','f-motivo','f-estadoprod'].forEach(function(id){
     var el=document.getElementById(id); if(el){el.value='';}
   });
   var driveNote2 = document.getElementById('drive-note-2');
   if(driveNote2) driveNote2.textContent='Salva fotos, vídeos e resumo na pasta da OS no Drive';
   try { onChegadaChange(); } catch(_) {}
+  try { onTipoChange(); } catch(_) {}
   // limpa equipamentos extras e acessórios; volta "Sem acessórios" marcado; zera o nº da OS no topo/etiqueta
   document.querySelectorAll('[id^="equip-card-eq"]').forEach(function(c){ c.remove(); });
   equipCount = 1;
@@ -2441,7 +2536,7 @@ function renderLabelCanvas(ctx, PW, PH) {
   // Layout para impressora térmica: só preto puro (cinza some no 1-bit),
   // QR desenhado módulo a módulo com tamanho inteiro (leitura confiável).
   // v3.0: QR curto (abre a página do recebimento) e menor; dados da aba Dados abaixo do equipamento, fonte menor sem negrito.
-  var osNum = (document.getElementById('lbl-os-num').textContent || '').trim();
+  var osNum = ehDevolucao() ? '' : (document.getElementById('lbl-os-num').textContent || '').trim(); // v4.7: na devolução o preview mostra a NF/PV
   var dtTxt = (document.getElementById('lbl-date').textContent || '').trim();
   var eqTxt = (document.getElementById('lbl-equip').textContent || '').trim();
 
@@ -2506,9 +2601,24 @@ function renderLabelCanvas(ctx, PW, PH) {
     ctx.font = 'bold ' + fs + 'px ' + FONT; ctx.fillText(osTxt, TX + wOS, base);
     ctx.textBaseline = 'top';
     y = base + 6;
+  } else if (ehDevolucao() && refDevolucao()) {
+    // v4.7: devolução — "DEVOLUÇÃO" e, em destaque, NF de venda / PV (uma linha cada)
+    ctx.font = 'bold 16px ' + FONT;
+    ctx.fillText('DEVOLUÇÃO', TX, y);
+    y += 19;
+    var gD = function(id) { var e = document.getElementById(id); return e ? String(e.value).trim() : ''; };
+    var dl = [gD('f-nfvenda') ? 'NF venda ' + gD('f-nfvenda') : '', gD('f-pv') ? 'PV ' + gD('f-pv') : ''].filter(String);
+    var fsD = dl.length > 1 ? 24 : 30;
+    dl.forEach(function(l) {
+      var f = fsD;
+      do { ctx.font = 'bold ' + f + 'px ' + FONT; } while (ctx.measureText(l).width > TW && --f > 12);
+      while (l.length > 1 && ctx.measureText(l).width > TW) l = l.slice(0, -2) + '…';
+      ctx.fillText(l, TX, y); y += f + 2;
+    });
+    y += 3;
   } else {
     ctx.font = 'bold 16px ' + FONT;
-    ctx.fillText('OS', TX, y);
+    ctx.fillText(ehDevolucao() ? 'DEVOLUÇÃO' : 'OS', TX, y);
     y += 19;
     // Sem nº de OS: nome do cliente em até 2 linhas
     var nome = refSemOS() || '—';
@@ -2537,6 +2647,7 @@ function renderLabelCanvas(ctx, PW, PH) {
         ? R.acessorios.map(function(a) { return (a.qtd && a.qtd !== '1' ? a.qtd + '× ' : '') + a.nome; }).join('; ')
         : '');
   var garTxt = R.garantia || '';
+  if (ehDevolucao()) garTxt = 'NÃO CONFORME · AG. AT'; // v4.7
   if (R.contribuinte === 'Sim') garTxt = (garTxt ? garTxt + ' · ' : '') + 'Contribuinte' +
     (R.nfRemessa === 'Não' ? ' · SEM NF' : R.nfRemessa === 'Sim' ? ' · NF ok' : '');
   var yLimit = PH - PAD;
