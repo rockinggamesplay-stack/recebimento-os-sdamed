@@ -821,7 +821,7 @@ body {
 
 <script>
 // ── Versão do app: se o celular abrir uma versão antiga do cache, recarrega sozinho ──
-var APP_VERSION = '4.16';
+var APP_VERSION = '4.17';
 (function checkAppVersion() {
   var ve = document.getElementById('app-ver');
   if (ve) ve.textContent = 'versão ' + APP_VERSION;
@@ -2772,10 +2772,12 @@ function reimpFonte() {
   var san = function(s) { return String(s || '').replace(/[\\/:*?"<>|#%.]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase(); };
   var refDev = dev ? [emp && f.patrimonio ? 'PAT ' + san(f.patrimonio) : '', f.nfVenda ? 'NF ' + san(f.nfVenda) : '', f.pv ? 'PV ' + san(f.pv) : ''].filter(String).join(' ') : '';
   var refSem = String(e.pasta || '').replace(/^OS\s*-\s*/i, '');
+  // v4.17: recebimento salvo sem nº de OS cuja pasta depois virou "OS-6300" / "OS - 6300" → etiqueta com o nº da OS grande, como as outras
+  var osEf = f.os || (dev ? '' : ((/^OS\s*-\s*(\d+)$/i.exec(String(e.pasta || '').trim()) || [])[1] || ''));
   if (!e._qr && f.chaveQR) {
-    e._qr = reimpQR('https://rockinggamesplay-stack.github.io/recebimento-os-sdamed/v.html?' + encodeURIComponent(f.os || refSem) + '.' + f.chaveQR);
+    e._qr = reimpQR('https://rockinggamesplay-stack.github.io/recebimento-os-sdamed/v.html?' + encodeURIComponent(osEf || refSem) + '.' + f.chaveQR);
   }
-  return { dev: dev, emp: emp, osNum: f.os || '', dtTxt: dtTxt, eqTxt: eqTxt, R: R, refDev: refDev, refSem: refSem,
+  return { dev: dev, emp: emp, osNum: osEf, dtTxt: dtTxt, eqTxt: eqTxt, R: R, refDev: refDev, refSem: refSem,
            campos: { 'f-nfvenda': f.nfVenda || '', 'f-pv': f.pv || '', 'f-patrimonio': f.patrimonio || '' },
            qrModel: e._qr || null, temChave: !!f.chaveQR };
 }
