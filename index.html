@@ -179,6 +179,10 @@ body {
 
 /* ── Etiqueta ── */
 .label-size-btns { display: flex; gap: 10px; margin-bottom: 20px; }
+.et-modos { display: flex; gap: 0; margin: 4px 0 16px; border: 2px solid #CC0000; border-radius: 10px; overflow: hidden; }
+.et-modo { flex: 1; padding: 11px 6px; border: 0; background: #fff; color: #CC0000; font-weight: 700; font-size: 14px; }
+.et-modo.ativo { background: #CC0000; color: #fff; }
+.et-canvas { width: 100%; max-width: 384px; border: 1px solid #ccc; border-radius: 6px; background: #fff; display: block; margin: 0 auto 12px; }
 .btn-size {
   flex: 1; padding: 12px;
   border: 1.5px solid var(--gray2);
@@ -739,12 +743,19 @@ body {
 <!-- ═══════════════════════════════════════════ ETIQUETA ═ -->
 <div id="tab-etiqueta" class="tab-panel">
 
+  <!-- v4.16: dois modos — etiqueta do recebimento aberto ou de um recebimento já salvo -->
+  <div class="et-modos">
+    <button type="button" class="et-modo ativo" id="et-b-atual" onclick="etModo('atual')">🏷️ Este recebimento</button>
+    <button type="button" class="et-modo" id="et-b-salvo" onclick="etModo('salvo')">🔎 OS já salva</button>
+  </div>
+
   <div class="section-title">TAMANHO DA ETIQUETA</div>
   <div class="label-size-btns">
     <button class="btn-size active" onclick="setLabelSize(30,this)">50 × 30 mm</button>
     <button class="btn-size" onclick="setLabelSize(40,this)">50 × 40 mm</button>
   </div>
 
+  <div id="et-modo-atual">
   <div class="section-title">NF DE ENTRADA</div>
   <div class="field">
     <label>Nº da NF de entrada no Bling (opcional)</label>
@@ -752,8 +763,9 @@ body {
     <div style="font-size:12px;color:#777;margin-top:4px;">Se a NF já foi feita, digite o número antes de imprimir: ele sai em destaque na etiqueta e fica registrado na planilha.</div>
   </div>
 
-  <div class="section-title">PREVIEW DA ETIQUETA</div>
-  <div class="label-preview-wrap">
+  <div class="section-title">ETIQUETA (como vai sair)</div>
+  <canvas id="et-canvas" class="et-canvas" width="384" height="230"></canvas>
+  <div class="label-preview-wrap" style="display:none;">
     <div class="label-preview size-30" id="label-el">
       <div id="label-qr"></div>
       <div class="label-left">
@@ -767,13 +779,12 @@ body {
 
   <button class="btn-print" onclick="printLabel()">🖨️ Imprimir (navegador)</button>
   <button class="btn-bt-print" id="btn-bt-print" onclick="printViaBluetooth()">🔵 Imprimir via Bluetooth</button>
-  <div id="bt-print-status" style="display:none;padding:8px 12px;margin:4px 0 8px;border-radius:8px;background:#eef8ee;font-size:13px;font-weight:500;"></div>
-  <div id="app-ver" style="font-size:11px;color:#999;text-align:center;margin:0 0 6px;"></div>
   <button class="btn-download-png" onclick="downloadLabelPng()">⬇️ Baixar PNG (backup)</button>
+  </div>
 
-  <!-- v4.15: reimprimir a etiqueta de um recebimento JÁ SALVO (fluxo separado: registra → faz a NF → imprime) -->
-  <div class="section-title" style="margin-top:22px;">ETIQUETA DE RECEBIMENTO JÁ SALVO</div>
-  <div style="font-size:12px;color:#777;margin:-4px 0 8px;">Para imprimir depois (ex.: após fazer a NF de entrada). Usa os dados e o QR do que foi salvo. Não mexe no recebimento aberto acima.</div>
+  <!-- v4.15/4.16: etiqueta de um recebimento JÁ SALVO (fluxo separado: registra → faz a NF → imprime) -->
+  <div id="et-modo-salvo" style="display:none;">
+  <div style="font-size:12px;color:#777;margin:-6px 0 10px;">Imprime a etiqueta de um recebimento que já foi salvo (ex.: depois de fazer a NF de entrada), com os mesmos dados e o mesmo QR. Não mexe no recebimento aberto.</div>
   <div class="field">
     <label>Nº da OS (ou NF de venda/saída, PV, patrimônio)</label>
     <div style="display:flex;gap:8px;">
@@ -784,15 +795,19 @@ body {
   <div id="rp-msg" style="font-size:13px;margin:4px 0 8px;"></div>
   <div id="rp-lista"></div>
   <div id="rp-sel" style="display:none;">
-    <canvas id="rp-canvas" width="384" height="230" style="width:100%;max-width:384px;border:1px solid #ccc;background:#fff;display:block;margin:6px auto;"></canvas>
+    <canvas id="rp-canvas" class="et-canvas" width="384" height="230" style="margin-top:6px;"></canvas>
     <div class="field">
       <label>Nº da NF de entrada no Bling</label>
       <input type="text" id="rp-nf" inputmode="numeric" placeholder="Ex: 049646" oninput="reimpPreview()">
-      <div style="font-size:12px;color:#777;margin-top:4px;">Sai na etiqueta e fica anotado na planilha. Tamanho: o mesmo escolhido no topo desta aba.</div>
+      <div style="font-size:12px;color:#777;margin-top:4px;">Sai na etiqueta e fica anotado na planilha.</div>
     </div>
     <button class="btn-print" onclick="reimpImprimir('nav')">🖨️ Imprimir (navegador)</button>
     <button class="btn-bt-print" onclick="reimpImprimir('bt')">🔵 Imprimir via Bluetooth</button>
   </div>
+  </div>
+
+  <div id="bt-print-status" style="display:none;padding:8px 12px;margin:4px 0 8px;border-radius:8px;background:#eef8ee;font-size:13px;font-weight:500;"></div>
+  <div id="app-ver" style="font-size:11px;color:#999;text-align:center;margin:8px 0 6px;"></div>
 
 </div>
 
@@ -806,7 +821,7 @@ body {
 
 <script>
 // ── Versão do app: se o celular abrir uma versão antiga do cache, recarrega sozinho ──
-var APP_VERSION = '4.15';
+var APP_VERSION = '4.16';
 (function checkAppVersion() {
   var ve = document.getElementById('app-ver');
   if (ve) ve.textContent = 'versão ' + APP_VERSION;
@@ -899,7 +914,7 @@ function switchTab(name) {
   var tabs = document.querySelectorAll('.tab');
   var map = {videos:0, fotos:1, dados:2, etiqueta:3, resumo:4};
   tabs[map[name]].classList.add('active');
-  if (name === 'etiqueta') updateLabel();
+  if (name === 'etiqueta') { updateLabel(); try { etAuto(); } catch (_) {} }
   if (name === 'resumo')   updateResumo();
 }
 
@@ -1162,6 +1177,7 @@ function updateLabel() {
 
   labelDevPreview();
   updateQR(osNum, equip, serie);
+  try { etPreviewAtual(); } catch (_) {} // v4.16
 }
 
 // Atualiza apenas os textos da etiqueta SEM recriar o canvas do QR code.
@@ -1188,6 +1204,7 @@ function updateLabelTextOnly() {
   if (lote) equipText += ' · LOT ' + lote;
   document.getElementById('lbl-equip').textContent = equipText;
   labelDevPreview();
+  try { etPreviewAtual(); } catch (_) {} // v4.16 (só redesenha a prévia; o QR já existente é mantido)
   // Propositalmente NÃO chama updateQR() — o canvas do QR já foi renderizado
   // pelos handlers onChange e deve ser preservado intacto para a impressão.
 }
@@ -2229,7 +2246,7 @@ async function doSaveToDrive(btnId, noteId) {
     var dateStr=yr+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0');
     var timeStr=String(now.getHours()).padStart(2,'0')+String(now.getMinutes()).padStart(2,'0');
     var semOS=!osNum;
-    if(semOS) osNum=refSemOS()||('SEM IDENTIFICACAO '+dateStr+'-'+timeStr);
+    if(semOS) osNum=refSemOS()||((ehDevolucao()?(ehEmprestimo()?'EMP ':'DEV '):'')+'SEM IDENTIFICACAO '+dateStr+'-'+timeStr); // v4.16
     var dev=ehDevolucao(); // v4.8: devolução vai para a pasta "Recebimento — Devoluções", pasta "DEV NF xxx PV yyy"
     var osFolderName=dev?osNum:(semOS?'OS - '+osNum:'OS-'+osNum);
     var arqRef=dev?osNum:'OS-'+osNum;
@@ -2674,6 +2691,33 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 
 
 // ── Renderiza a etiqueta em um canvas 384×PH já criado ──
+// ── v4.16: modos da aba Etiqueta ────────────────────────────────────────────
+var etModoAtual = 'atual';
+function etModo(m) {
+  etModoAtual = m;
+  document.getElementById('et-modo-atual').style.display = m === 'atual' ? '' : 'none';
+  document.getElementById('et-modo-salvo').style.display = m === 'salvo' ? '' : 'none';
+  document.getElementById('et-b-atual').classList.toggle('ativo', m === 'atual');
+  document.getElementById('et-b-salvo').classList.toggle('ativo', m === 'salvo');
+  if (m === 'salvo') { try { reimpPreview(); } catch (_) {} var b = document.getElementById('rp-busca'); if (b && !reimp.sel) setTimeout(function() { try { b.focus(); } catch (_) {} }, 50); }
+  else { try { etPreviewAtual(); } catch (_) {} }
+}
+// Ao abrir a aba: se não há nada preenchido no recebimento aberto, já mostra a busca de OS salva
+function etAuto() {
+  var g = function(id) { var e = document.getElementById(id); return e ? String(e.value).trim() : ''; };
+  var vazio = !g('f-os') && !g('eq1-modelo') && !g('eq1-serie') && !g('f-remetente') && !(ehDevolucao() && refDevolucao()) &&
+              !state.fotos.length && !state.videos.length;
+  etModo(vazio ? 'salvo' : 'atual');
+}
+// Prévia EXATA (mesmo desenho da impressão) do recebimento aberto
+function etPreviewAtual() {
+  if (window._lblFonte) return;
+  var cv = document.getElementById('et-canvas'); if (!cv) return;
+  var PH = labelSizeMm === 30 ? 230 : 307;
+  if (cv.height !== PH) cv.height = PH;
+  renderLabelCanvas(cv.getContext('2d'), 384, PH);
+}
+
 // ── v4.15: etiqueta de recebimento já salvo ─────────────────────────────────
 window._lblFonte = null;
 var reimp = { itens: [], sel: null };
@@ -2693,7 +2737,7 @@ function reimpBuscar() {
       var eq = (f.equipamentos || []).map(function(x) { return [x.modelo, x.serie ? 'SN ' + x.serie : ''].filter(String).join(' '); }).join(' · ');
       h += '<button type="button" class="rp-item" onclick="reimpEscolher(' + i + ')" style="display:block;width:100%;text-align:left;margin:4px 0;padding:8px 10px;border:1px solid #ccc;border-radius:8px;background:#fff;color:#222;font-size:13px;">' +
         reimpEsc(e.pasta) + ' · ' + reimpEsc(f.dataHoraTexto || '') + '<br><b>' + reimpEsc(eq || '(sem equipamento)') + '</b>' +
-        (f.recebidoPor ? ' · ' + reimpEsc(f.recebidoPor) : '') + (f.nfEntrada ? ' · NF ' + reimpEsc(f.nfEntrada) : '') +
+        (f.recebidoPor ? ' · ' + reimpEsc(f.recebidoPor) : '') + ((e.nfApp || f.nfEntrada) ? ' · NF ' + reimpEsc(e.nfApp || f.nfEntrada) : '') +
         (f.chaveQR ? '' : ' <span style="color:#c00">(registro antigo, sem código do QR)</span>') + '</button>';
     });
     document.getElementById('rp-lista').innerHTML = h;
@@ -2704,7 +2748,7 @@ function reimpEscolher(i) {
   var e = reimp.itens[i]; if (!e) return;
   reimp.sel = e;
   document.querySelectorAll('.rp-item').forEach(function(b, k) { b.style.border = k === i ? '2px solid #2e7d32' : '1px solid #ccc'; });
-  document.getElementById('rp-nf').value = (e.ficha && e.ficha.nfEntrada) || '';
+  document.getElementById('rp-nf').value = e.nfApp || (e.ficha && e.ficha.nfEntrada) || ''; // v4.16: NF já digitada numa reimpressão vale mais
   document.getElementById('rp-sel').style.display = '';
   if (!(e.ficha && e.ficha.chaveQR)) document.getElementById('rp-msg').textContent = 'Esse registro é antigo e não tem o código do QR: imprima pelo jeito antigo (aba Dados).';
   reimpPreview();
@@ -2761,7 +2805,7 @@ function reimpRegistrar(F) {
   if (e._registrado === marca) return;
   e._registrado = marca;
   var tarefas = [];
-  if (nf && nf !== String((e.ficha && e.ficha.nfEntrada) || '').trim() && nf !== e._nfGravada) {
+  if (nf && nf !== String(e.nfApp || (e.ficha && e.ficha.nfEntrada) || '').trim() && nf !== e._nfGravada) {
     tarefas.push(gasCallRetry({action: 'gravarNfEntrada', pastaId: e.pastaId, nf: nf}).then(function() { e._nfGravada = nf; return 'NF ' + nf + ' anotada na planilha'; }));
   }
   if (e.recId) {
