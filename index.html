@@ -771,6 +771,29 @@ body {
   <div id="app-ver" style="font-size:11px;color:#999;text-align:center;margin:0 0 6px;"></div>
   <button class="btn-download-png" onclick="downloadLabelPng()">⬇️ Baixar PNG (backup)</button>
 
+  <!-- v4.15: reimprimir a etiqueta de um recebimento JÁ SALVO (fluxo separado: registra → faz a NF → imprime) -->
+  <div class="section-title" style="margin-top:22px;">ETIQUETA DE RECEBIMENTO JÁ SALVO</div>
+  <div style="font-size:12px;color:#777;margin:-4px 0 8px;">Para imprimir depois (ex.: após fazer a NF de entrada). Usa os dados e o QR do que foi salvo. Não mexe no recebimento aberto acima.</div>
+  <div class="field">
+    <label>Nº da OS (ou NF de venda/saída, PV, patrimônio)</label>
+    <div style="display:flex;gap:8px;">
+      <input type="text" id="rp-busca" placeholder="Ex: 6218" style="flex:1;min-width:0;" onkeydown="if(event.key==='Enter'){event.preventDefault();reimpBuscar();}">
+      <button type="button" onclick="reimpBuscar()" style="flex:0 0 auto;padding:0 14px;border:0;border-radius:8px;background:#CC0000;color:#fff;font-weight:700;">🔎 Buscar</button>
+    </div>
+  </div>
+  <div id="rp-msg" style="font-size:13px;margin:4px 0 8px;"></div>
+  <div id="rp-lista"></div>
+  <div id="rp-sel" style="display:none;">
+    <canvas id="rp-canvas" width="384" height="230" style="width:100%;max-width:384px;border:1px solid #ccc;background:#fff;display:block;margin:6px auto;"></canvas>
+    <div class="field">
+      <label>Nº da NF de entrada no Bling</label>
+      <input type="text" id="rp-nf" inputmode="numeric" placeholder="Ex: 049646" oninput="reimpPreview()">
+      <div style="font-size:12px;color:#777;margin-top:4px;">Sai na etiqueta e fica anotado na planilha. Tamanho: o mesmo escolhido no topo desta aba.</div>
+    </div>
+    <button class="btn-print" onclick="reimpImprimir('nav')">🖨️ Imprimir (navegador)</button>
+    <button class="btn-bt-print" onclick="reimpImprimir('bt')">🔵 Imprimir via Bluetooth</button>
+  </div>
+
 </div>
 
 <!-- ═══════════════════════════════════════════ RESUMO ═══ -->
@@ -783,7 +806,7 @@ body {
 
 <script>
 // ── Versão do app: se o celular abrir uma versão antiga do cache, recarrega sozinho ──
-var APP_VERSION = '4.14';
+var APP_VERSION = '4.15';
 (function checkAppVersion() {
   var ve = document.getElementById('app-ver');
   if (ve) ve.textContent = 'versão ' + APP_VERSION;
@@ -1112,6 +1135,7 @@ function setLabelSize(mm, btn) {
   var el = document.getElementById('label-el');
   el.className = 'label-preview size-' + mm;
   updateLabel();
+  try { reimpPreview(); } catch (_) {} // v4.15
 }
 
 function updateLabel() {
@@ -2289,7 +2313,8 @@ async function doSaveToDrive(btnId, noteId) {
         lCv.width=LPW; lCv.height=LPH;
         var lCt=lCv.getContext('2d');
         lCt.scale(LSCALE,LSCALE);
-        renderLabelCanvas(lCt,384,labelSizeMm===30?230:307);
+        var lfGuarda=window._lblFonte; window._lblFonte=null; // v4.15: salvar usa sempre o formulário aberto
+        try { renderLabelCanvas(lCt,384,labelSizeMm===30?230:307); } finally { window._lblFonte=lfGuarda; }
         var lId=lCt.getImageData(0,0,LPW,LPH); var lp=lId.data;
         for(var li=0;li<lp.length;li+=4){var lg=0.299*lp[li]+0.587*lp[li+1]+0.114*lp[li+2];var lv=lg<180?0:255;lp[li]=lp[li+1]=lp[li+2]=lv;lp[li+3]=255;}
         lCt.putImageData(lId,0,0);
@@ -2649,13 +2674,129 @@ try { if (navigator.storage && navigator.storage.persist) navigator.storage.pers
 
 
 // ── Renderiza a etiqueta em um canvas 384×PH já criado ──
+// ── v4.15: etiqueta de recebimento já salvo ─────────────────────────────────
+window._lblFonte = null;
+var reimp = { itens: [], sel: null };
+function reimpEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
+function reimpBuscar() {
+  var q = document.getElementById('rp-busca').value.trim(), msg = document.getElementById('rp-msg');
+  document.getElementById('rp-lista').innerHTML = ''; document.getElementById('rp-sel').style.display = 'none'; reimp.sel = null; reimp.itens = [];
+  if (!q) { msg.textContent = 'Digite o nº da OS (ou NF de venda/saída, PV, patrimônio).'; return; }
+  msg.textContent = '⏳ Buscando...';
+  gasCallRetry({action: 'buscarRegistro', ref: q}).then(function(d) {
+    var it = (d.result && d.result.itens) || []; reimp.itens = it;
+    if (!it.length) { msg.textContent = 'Nada encontrado para "' + q + '". (Devoluções e busca por NF/PV/patrimônio aparecem até 10 min depois de salvas.)'; return; }
+    msg.textContent = it.length === 1 ? 'Encontrado:' : it.length + ' registros encontrados — toque no que quer imprimir:';
+    var h = '';
+    it.forEach(function(e, i) {
+      var f = e.ficha || {};
+      var eq = (f.equipamentos || []).map(function(x) { return [x.modelo, x.serie ? 'SN ' + x.serie : ''].filter(String).join(' '); }).join(' · ');
+      h += '<button type="button" class="rp-item" onclick="reimpEscolher(' + i + ')" style="display:block;width:100%;text-align:left;margin:4px 0;padding:8px 10px;border:1px solid #ccc;border-radius:8px;background:#fff;color:#222;font-size:13px;">' +
+        reimpEsc(e.pasta) + ' · ' + reimpEsc(f.dataHoraTexto || '') + '<br><b>' + reimpEsc(eq || '(sem equipamento)') + '</b>' +
+        (f.recebidoPor ? ' · ' + reimpEsc(f.recebidoPor) : '') + (f.nfEntrada ? ' · NF ' + reimpEsc(f.nfEntrada) : '') +
+        (f.chaveQR ? '' : ' <span style="color:#c00">(registro antigo, sem código do QR)</span>') + '</button>';
+    });
+    document.getElementById('rp-lista').innerHTML = h;
+    if (it.length === 1) reimpEscolher(0);
+  }).catch(function(e) { msg.textContent = '❌ Não consegui buscar: ' + e.message + ' (confira a internet e tente de novo)'; });
+}
+function reimpEscolher(i) {
+  var e = reimp.itens[i]; if (!e) return;
+  reimp.sel = e;
+  document.querySelectorAll('.rp-item').forEach(function(b, k) { b.style.border = k === i ? '2px solid #2e7d32' : '1px solid #ccc'; });
+  document.getElementById('rp-nf').value = (e.ficha && e.ficha.nfEntrada) || '';
+  document.getElementById('rp-sel').style.display = '';
+  if (!(e.ficha && e.ficha.chaveQR)) document.getElementById('rp-msg').textContent = 'Esse registro é antigo e não tem o código do QR: imprima pelo jeito antigo (aba Dados).';
+  reimpPreview();
+}
+function reimpQR(texto) {
+  var box = document.getElementById('rp-qr-oculto');
+  if (!box) { box = document.createElement('div'); box.id = 'rp-qr-oculto'; box.style.cssText = 'position:fixed;left:-9999px;top:-9999px;'; document.body.appendChild(box); }
+  box.innerHTML = '';
+  var q = new QRCode(box, { text: texto, width: 220, height: 220, colorDark: '#000000', colorLight: '#FFFFFF', correctLevel: QRCode.CorrectLevel.M });
+  return q._oQRCode;
+}
+function reimpFonte() {
+  var e = reimp.sel; if (!e) return null;
+  var f = e.ficha || {}, nfEl = document.getElementById('rp-nf');
+  var dev = /^Devolu/.test(f.tipoEntrada || ''), emp = f.tipoEntrada === 'Devolução de empréstimo';
+  var R = JSON.parse(JSON.stringify(f)); R.nfEntrada = nfEl ? nfEl.value.trim() : (f.nfEntrada || '');
+  var eq0 = (f.equipamentos || [])[0] || {};
+  var eqTxt = (eq0.modelo || '') + (eq0.serie ? ' · SN ' + eq0.serie : '') + (eq0.lote ? ' · LOT ' + eq0.lote : '');
+  var m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(f.dataHoraTexto || '');
+  var dtTxt = m ? 'Entrada: ' + ('0' + m[1]).slice(-2) + '/' + ('0' + m[2]).slice(-2) + '/' + m[3] : '';
+  var san = function(s) { return String(s || '').replace(/[\\/:*?"<>|#%.]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase(); };
+  var refDev = dev ? [emp && f.patrimonio ? 'PAT ' + san(f.patrimonio) : '', f.nfVenda ? 'NF ' + san(f.nfVenda) : '', f.pv ? 'PV ' + san(f.pv) : ''].filter(String).join(' ') : '';
+  var refSem = String(e.pasta || '').replace(/^OS\s*-\s*/i, '');
+  if (!e._qr && f.chaveQR) {
+    e._qr = reimpQR('https://rockinggamesplay-stack.github.io/recebimento-os-sdamed/v.html?' + encodeURIComponent(f.os || refSem) + '.' + f.chaveQR);
+  }
+  return { dev: dev, emp: emp, osNum: f.os || '', dtTxt: dtTxt, eqTxt: eqTxt, R: R, refDev: refDev, refSem: refSem,
+           campos: { 'f-nfvenda': f.nfVenda || '', 'f-pv': f.pv || '', 'f-patrimonio': f.patrimonio || '' },
+           qrModel: e._qr || null, temChave: !!f.chaveQR };
+}
+function reimpDesenhar(F, ctx, PH) {
+  var prev = window._lblFonte; window._lblFonte = F;
+  try { renderLabelCanvas(ctx, 384, PH); } finally { window._lblFonte = prev; }
+}
+function reimpPreview() {
+  var F = reimpFonte(); if (!F) return;
+  var cv = document.getElementById('rp-canvas'), PH = labelSizeMm === 30 ? 230 : 307;
+  cv.height = PH;
+  reimpDesenhar(F, cv.getContext('2d'), PH);
+}
+async function reimpImprimir(modo) {
+  var F = reimpFonte(), msg = document.getElementById('rp-msg');
+  if (!F) { msg.textContent = 'Busque e escolha um recebimento primeiro.'; return; }
+  if (!F.temChave) { msg.textContent = 'Registro antigo sem código do QR: imprima pelo jeito antigo.'; return; }
+  window._lblFonte = F;
+  try { if (modo === 'bt') await printViaBluetooth(); else printLabel(); }
+  catch (e) { msg.textContent = '❌ ' + (e.message || e); }
+  finally { window._lblFonte = null; }
+  reimpRegistrar(F);
+}
+function reimpRegistrar(F) {
+  var e = reimp.sel, msg = document.getElementById('rp-msg'); if (!e) return;
+  var nf = String(F.R.nfEntrada || '').trim(), marca = nf + '|' + labelSizeMm;
+  if (e._registrado === marca) return;
+  e._registrado = marca;
+  var tarefas = [];
+  if (nf && nf !== String((e.ficha && e.ficha.nfEntrada) || '').trim() && nf !== e._nfGravada) {
+    tarefas.push(gasCallRetry({action: 'gravarNfEntrada', pastaId: e.pastaId, nf: nf}).then(function() { e._nfGravada = nf; return 'NF ' + nf + ' anotada na planilha'; }));
+  }
+  if (e.recId) {
+    tarefas.push((async function() {
+      var PH = labelSizeMm === 30 ? 230 : 307, S = 2, cv = document.createElement('canvas');
+      cv.width = 384 * S; cv.height = PH * S;
+      var ct = cv.getContext('2d'); ct.scale(S, S);
+      reimpDesenhar(F, ct, PH);
+      var id = ct.getImageData(0, 0, cv.width, cv.height), p = id.data;
+      for (var i = 0; i < p.length; i += 4) { var g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2], v = g < 180 ? 0 : 255; p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; }
+      ct.putImageData(id, 0, 0);
+      var pdf = await gerarPdfEtiqueta(cv, 50, labelSizeMm);
+      var ref = String(e.pasta || '').replace(/^OS - /, 'OS-');
+      await gasUploadB64('imprimir_etiqueta_' + ref + (nf ? '_NF' + nf.replace(/[^\w-]/g, '') : '') + '_50x' + labelSizeMm + 'mm.pdf', pdf, 'application/pdf', e.recId);
+      return 'PDF da etiqueta salvo na pasta';
+    })());
+  }
+  if (!tarefas.length) return;
+  Promise.allSettled(tarefas).then(function(rs) {
+    var ok = rs.filter(function(r) { return r.status === 'fulfilled'; }).map(function(r) { return r.value; });
+    var er = rs.filter(function(r) { return r.status === 'rejected'; });
+    if (er.length) e._registrado = '';
+    msg.textContent = (ok.length ? '✅ ' + ok.join(' · ') : '') + (er.length ? ' ⚠️ Não consegui registrar: ' + er.map(function(r) { return (r.reason && r.reason.message) || r.reason; }).join('; ') + ' — imprima de novo para tentar.' : '');
+  });
+}
+
 function renderLabelCanvas(ctx, PW, PH) {
   // Layout para impressora térmica: só preto puro (cinza some no 1-bit),
   // QR desenhado módulo a módulo com tamanho inteiro (leitura confiável).
   // v3.0: QR curto (abre a página do recebimento) e menor; dados da aba Dados abaixo do equipamento, fonte menor sem negrito.
-  var osNum = ehDevolucao() ? '' : (document.getElementById('lbl-os-num').textContent || '').trim(); // v4.7: na devolução o preview mostra a NF/PV
-  var dtTxt = (document.getElementById('lbl-date').textContent || '').trim();
-  var eqTxt = (document.getElementById('lbl-equip').textContent || '').trim();
+  var LF = window._lblFonte || null; // v4.15: etiqueta de um recebimento já salvo (reimpressão); null = formulário aberto, como antes
+  var DEV = LF ? !!LF.dev : ehDevolucao(), EMP = LF ? !!LF.emp : ehEmprestimo();
+  var osNum = LF ? (LF.osNum || '') : (DEV ? '' : (document.getElementById('lbl-os-num').textContent || '').trim()); // v4.7: na devolução o preview mostra a NF/PV
+  var dtTxt = LF ? (LF.dtTxt || '') : (document.getElementById('lbl-date').textContent || '').trim();
+  var eqTxt = LF ? (LF.eqTxt || '') : (document.getElementById('lbl-equip').textContent || '').trim();
 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, PW, PH);
@@ -2666,7 +2807,7 @@ function renderLabelCanvas(ctx, PW, PH) {
   var PAD = 12, QX = 4, qBottom = 0; // v3.9: QR mais à esquerda
   // v4.5: dados lidos antes do QR; NF, data curta e quem recebeu ficam em cascata abaixo do QR
   var R = {};
-  try { R = coletarRegistro(new Date()) || {}; } catch (_) { R = {}; }
+  try { R = LF ? (LF.R || {}) : (coletarRegistro(new Date()) || {}); } catch (_) { R = {}; }
   var mDt = /(\d{2})\/(\d{2})\/\d{2}(\d{2})/.exec(dtTxt), dtCurto = mDt ? mDt[1] + '/' + mDt[2] + '/' + mDt[3] : '';
   var colEsq = [];
   if (R.nfEntrada) colEsq.push({ t: 'NF ' + R.nfEntrada, fs: 18 });
@@ -2675,7 +2816,7 @@ function renderLabelCanvas(ctx, PW, PH) {
   var dtH = dtCurto ? 24 : 0; // v4.6: data de entrada grande, no canto inferior esquerdo
   var maxQR = Math.min(PH - 2 * PAD, PH > 260 ? 130 : 115);
   var qrSize = 0;
-  var model = window._labelQR && window._labelQR._oQRCode;
+  var model = LF ? LF.qrModel : (window._labelQR && window._labelQR._oQRCode);
   if (model && model.getModuleCount) {
     var n = model.getModuleCount();
     var mod = Math.max(3, Math.floor(maxQR / n)); // mínimo 3 pontos por módulo = leitura confiável
@@ -2686,7 +2827,7 @@ function renderLabelCanvas(ctx, PW, PH) {
         if (model.isDark(qr, qc)) ctx.fillRect(qx + qc * mod, qy + qr * mod, mod, mod);
       }
     }
-  } else {
+  } else if (!LF) {
     var qrEl = document.querySelector('#label-qr canvas') || document.querySelector('#label-qr img');
     if (qrEl && (qrEl.tagName === 'CANVAS' || (qrEl.complete && qrEl.naturalWidth > 0))) {
       qrSize = maxQR;
@@ -2718,13 +2859,13 @@ function renderLabelCanvas(ctx, PW, PH) {
     ctx.font = 'bold ' + fs + 'px ' + FONT; ctx.fillText(osTxt, TX + wOS, base);
     ctx.textBaseline = 'top';
     y = base + 6;
-  } else if (ehDevolucao() && refDevolucao()) {
+  } else if (LF ? (DEV && LF.refDev) : (ehDevolucao() && refDevolucao())) {
     // v4.7: devolução — "DEVOLUÇÃO" e, em destaque, NF de venda / PV (uma linha cada)
     ctx.font = 'bold 16px ' + FONT;
-    ctx.fillText(ehEmprestimo() ? 'DEV. EMPRÉSTIMO' : 'DEVOLUÇÃO', TX, y);
+    ctx.fillText(EMP ? 'DEV. EMPRÉSTIMO' : 'DEVOLUÇÃO', TX, y);
     y += 19;
-    var gD = function(id) { var e = document.getElementById(id); return e ? String(e.value).trim() : ''; };
-    var dl = ehEmprestimo() // v4.13: empréstimo = patrimônio em destaque + NF de saída / PV (até 2 linhas)
+    var gD = function(id) { if (LF) return String((LF.campos || {})[id] || '').trim(); var e = document.getElementById(id); return e ? String(e.value).trim() : ''; };
+    var dl = EMP // v4.13: empréstimo = patrimônio em destaque + NF de saída / PV (até 2 linhas)
       ? [gD('f-patrimonio') ? 'PAT ' + gD('f-patrimonio') : '', gD('f-nfvenda') ? 'NF saída ' + gD('f-nfvenda') : '', gD('f-pv') ? 'PV ' + gD('f-pv') : ''].filter(String).slice(0, 2)
       : [gD('f-nfvenda') ? 'NF venda ' + gD('f-nfvenda') : '', gD('f-pv') ? 'PV ' + gD('f-pv') : ''].filter(String);
     var fsD = dl.length > 1 ? 24 : 30;
@@ -2737,10 +2878,10 @@ function renderLabelCanvas(ctx, PW, PH) {
     y += 3;
   } else {
     ctx.font = 'bold 16px ' + FONT;
-    ctx.fillText(ehDevolucao() ? (ehEmprestimo() ? 'DEV. EMPRÉSTIMO' : 'DEVOLUÇÃO') : 'OS', TX, y);
+    ctx.fillText(DEV ? (EMP ? 'DEV. EMPRÉSTIMO' : 'DEVOLUÇÃO') : 'OS', TX, y);
     y += 19;
     // Sem nº de OS: nome do cliente em até 2 linhas
-    var nome = refSemOS() || '—';
+    var nome = (LF ? LF.refSem : refSemOS()) || '—';
     ctx.font = 'bold 22px ' + FONT;
     var nl = [], nc = '';
     nome.split(' ').forEach(function(w) {
@@ -2766,7 +2907,7 @@ function renderLabelCanvas(ctx, PW, PH) {
         ? R.acessorios.map(function(a) { return (a.qtd && a.qtd !== '1' ? a.qtd + '× ' : '') + a.nome; }).join('; ')
         : '');
   var garTxt = R.garantia || '';
-  if (ehDevolucao() && !ehEmprestimo()) garTxt = 'NÃO CONFORME · AG. AT'; // v4.7 (só devolução de venda)
+  if (DEV && !EMP) garTxt = 'NÃO CONFORME · AG. AT'; // v4.7 (só devolução de venda)
   if (R.contribuinte === 'Sim') garTxt = (garTxt ? garTxt + ' · ' : '') + 'Contribuinte' +
     (R.nfRemessa === 'Não' ? ' · SEM NF' : R.nfRemessa === 'Sim' ? ' · NF ok' : '');
   var yLimit = PH - PAD;
